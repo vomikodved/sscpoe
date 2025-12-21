@@ -429,6 +429,9 @@ def SSCPOE_local_syn():
 
 host_ip = None
 
+# fallback defaults (set to None / "default" for normal behaviour)
+bind_interface_default = None   # e.g. "enp0s6"
+mcast_ttl_default = None        # set None to keep current hardcoded default in code, or an int 1..255
 
 def get_host_ip():
     global host_ip
@@ -439,6 +442,30 @@ def get_host_ip():
         sock.close()
         LOGGER.debug(f"SSCPOE get_host_ip: {host_ip}")
     return host_ip
+
+def _get_ipv4_for_interface(ifname: str) -> str | None:
+    """Return IPv4 address for interface name (Linux best-effort)."""
+    if platform.system() != "Linux":
+        return None
+    try:
+        import fcntl  # Linux only
+    except Exception:
+        return None
+
+    SIOCGIFADDR = 0x8915
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        ifreq = struct.pack("256s", ifname[:15].encode("utf-8"))
+        res = fcntl.ioctl(s.fileno(), SIOCGIFADDR, ifreq)
+        ip = socket.inet_ntoa(res[20:24])
+        if ip and ip != "0.0.0.0":
+            return ip
+        return None
+    except OSError as e:
+        LOGGER.debug(f"_get_ipv4_for_interface({ifname}) failed: {e}")
+        return None
+    finally:
+        s.close()
 
 
 def get_if_ip(ifname: str) -> str | None:
@@ -866,3 +893,4 @@ def SSCPOE_web_login(ip: str, password: str, uid: str = None):
     elif errcode != 0:
         return f"invalid auth code {errcode}", None
     return "unknown", None
+    
